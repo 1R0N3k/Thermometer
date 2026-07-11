@@ -1,0 +1,14 @@
+[package]
+name = "Termometer"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+arduino-hal = { git = "https://github.com/rahix/avr-hal", features = ["arduino-uno"] }
+panic-halt = "0.2"
+
+[profile.dev]
+panic = "abort"
+
+[profile.release]
+panic = "abort"
