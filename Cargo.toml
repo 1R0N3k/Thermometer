@@ -6,9 +6,13 @@ edition = "2021"
 [dependencies]
 arduino-hal = { git = "https://github.com/rahix/avr-hal", features = ["arduino-uno"] }
 panic-halt = "0.2"
+embedded-hal = { version = "0.2", features = ["unproven"] }
+ufmt = "0.2"
 
 [profile.dev]
 panic = "abort"
+lto = true
 
 [profile.release]
 panic = "abort"
+lto = true

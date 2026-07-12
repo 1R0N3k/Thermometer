@@ -7,7 +7,9 @@ name = "Termometer"
 version = "0.1.0"
 dependencies = [
  "arduino-hal",
+ "embedded-hal 0.2.7",
  "panic-halt",
+ "ufmt",
 ]
 
 [[package]]
