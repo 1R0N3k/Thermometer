@@ -1,9 +1,6 @@
 [general]
 board = "uno"
-serial-port = "/dev/ttyUSB0"
+port = "/dev/ttyUSB0"
 output-mode = "ascii"
 serial-baudrate = 57600
 open-console = true
-
-[general.reset]
-enabled = true

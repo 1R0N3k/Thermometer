@@ -7,7 +7,7 @@ flash:
 	cargo run --release
 
 monitor:
-	ravedude uno
+	ravedude
 
 hex: build
 	avr-objcopy -O ihex target/avr-unknown-gnu-atmega328/release/Termometer.elf \
