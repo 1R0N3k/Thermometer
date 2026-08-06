@@ -1,0 +1,282 @@
+use embedded_hal::{blocking::spi::Write, digital::v2::OutputPin};
+use st7735_lcd::ST7735;
+
+pub const WIDTH: u32 = 128;
+pub const HEIGHT: u32 = 160;
+
+const BLACK: u16 = 0x0000;
+const WHITE: u16 = 0xFFFF;
+const YELLOW: u16 = 0xFFE0;
+const CYAN: u16 = 0x07FF;
+const RED: u16 = 0xF800;
+const GRAY: u16 = 0x4108;
+
+// Шрифт 5x7, ASCII 0x20..0x7E (классический Adafruit). 95 глифов по 5 байт.
+// Байт = колонка, старший бит = верхняя строка.
+const FONT: [[u8; 5]; 95] = [
+    [0x00, 0x00, 0x00, 0x00, 0x00], [0x00, 0x00, 0x5F, 0x00, 0x00],
+    [0x00, 0x07, 0x00, 0x07, 0x00], [0x14, 0x7F, 0x14, 0x7F, 0x14],
+    [0x24, 0x2A, 0x7F, 0x2A, 0x12], [0x23, 0x13, 0x08, 0x64, 0x62],
+    [0x36, 0x49, 0x55, 0x22, 0x50], [0x00, 0x05, 0x03, 0x00, 0x00],
+    [0x00, 0x1C, 0x22, 0x41, 0x00], [0x00, 0x41, 0x22, 0x1C, 0x00],
+    [0x08, 0x2A, 0x1C, 0x2A, 0x08], [0x08, 0x08, 0x3E, 0x08, 0x08],
+    [0x00, 0x50, 0x30, 0x00, 0x00], [0x08, 0x08, 0x08, 0x08, 0x08],
+    [0x00, 0x60, 0x60, 0x00, 0x00], [0x20, 0x10, 0x08, 0x04, 0x02],
+    [0x3E, 0x51, 0x49, 0x45, 0x3E], [0x00, 0x42, 0x7F, 0x40, 0x00],
+    [0x42, 0x61, 0x51, 0x49, 0x46], [0x21, 0x41, 0x45, 0x4B, 0x31],
+    [0x18, 0x14, 0x12, 0x7F, 0x10], [0x27, 0x45, 0x45, 0x45, 0x39],
+    [0x3C, 0x4A, 0x49, 0x49, 0x30], [0x01, 0x71, 0x09, 0x05, 0x03],
+    [0x36, 0x49, 0x49, 0x49, 0x36], [0x06, 0x49, 0x49, 0x29, 0x1E],
+    [0x00, 0x36, 0x36, 0x00, 0x00], [0x00, 0x56, 0x36, 0x00, 0x00],
+    [0x00, 0x08, 0x14, 0x22, 0x41], [0x14, 0x14, 0x14, 0x14, 0x14],
+    [0x41, 0x22, 0x14, 0x08, 0x00], [0x02, 0x01, 0x51, 0x09, 0x06],
+    [0x32, 0x49, 0x79, 0x41, 0x3E], [0x7E, 0x11, 0x11, 0x11, 0x7E],
+    [0x7F, 0x49, 0x49, 0x49, 0x36], [0x3E, 0x41, 0x41, 0x41, 0x22],
+    [0x7F, 0x41, 0x41, 0x22, 0x1C], [0x7F, 0x49, 0x49, 0x49, 0x41],
+    [0x7F, 0x09, 0x09, 0x01, 0x01], [0x3E, 0x41, 0x41, 0x51, 0x32],
+    [0x7F, 0x08, 0x08, 0x08, 0x7F], [0x00, 0x41, 0x7F, 0x41, 0x00],
+    [0x20, 0x40, 0x41, 0x3F, 0x01], [0x7F, 0x08, 0x14, 0x22, 0x41],
+    [0x7F, 0x40, 0x40, 0x40, 0x40], [0x7F, 0x02, 0x04, 0x02, 0x7F],
+    [0x7F, 0x04, 0x08, 0x10, 0x7F], [0x3E, 0x41, 0x41, 0x41, 0x3E],
+    [0x7F, 0x09, 0x09, 0x09, 0x06], [0x3E, 0x41, 0x51, 0x21, 0x5E],
+    [0x7F, 0x09, 0x19, 0x29, 0x46], [0x46, 0x49, 0x49, 0x49, 0x31],
+    [0x01, 0x01, 0x7F, 0x01, 0x01], [0x3F, 0x40, 0x40, 0x40, 0x3F],
+    [0x1F, 0x20, 0x40, 0x20, 0x1F], [0x7F, 0x20, 0x18, 0x20, 0x7F],
+    [0x63, 0x14, 0x08, 0x14, 0x63], [0x03, 0x04, 0x78, 0x04, 0x03],
+    [0x61, 0x51, 0x49, 0x45, 0x43], [0x00, 0x00, 0x7F, 0x41, 0x41],
+    [0x02, 0x04, 0x08, 0x10, 0x20], [0x41, 0x41, 0x7F, 0x00, 0x00],
+    [0x04, 0x02, 0x01, 0x02, 0x04], [0x40, 0x40, 0x40, 0x40, 0x40],
+    [0x00, 0x01, 0x02, 0x04, 0x00], [0x20, 0x54, 0x54, 0x54, 0x78],
+    [0x7F, 0x48, 0x44, 0x44, 0x38], [0x38, 0x44, 0x44, 0x44, 0x20],
+    [0x38, 0x44, 0x44, 0x48, 0x7F], [0x38, 0x54, 0x54, 0x54, 0x18],
+    [0x08, 0x7E, 0x09, 0x01, 0x02], [0x0C, 0x52, 0x52, 0x52, 0x3E],
+    [0x7F, 0x08, 0x04, 0x04, 0x78], [0x00, 0x44, 0x7D, 0x40, 0x00],
+    [0x20, 0x40, 0x44, 0x3D, 0x00], [0x00, 0x7F, 0x10, 0x28, 0x44],
+    [0x00, 0x41, 0x7F, 0x40, 0x00], [0x7C, 0x04, 0x18, 0x04, 0x78],
+    [0x7C, 0x08, 0x04, 0x04, 0x78], [0x38, 0x44, 0x44, 0x44, 0x38],
+    [0x7C, 0x14, 0x14, 0x14, 0x08], [0x08, 0x14, 0x14, 0x18, 0x7C],
+    [0x7C, 0x08, 0x04, 0x04, 0x08], [0x48, 0x54, 0x54, 0x54, 0x20],
+    [0x04, 0x3F, 0x44, 0x40, 0x20], [0x3C, 0x40, 0x40, 0x20, 0x7C],
+    [0x1C, 0x20, 0x40, 0x20, 0x1C], [0x3C, 0x40, 0x30, 0x40, 0x3C],
+    [0x44, 0x28, 0x10, 0x28, 0x44], [0x0C, 0x50, 0x50, 0x50, 0x3C],
+    [0x44, 0x64, 0x54, 0x4C, 0x44], [0x00, 0x08, 0x36, 0x41, 0x00],
+    [0x00, 0x00, 0x7F, 0x00, 0x00], [0x00, 0x41, 0x36, 0x08, 0x00],
+    [0x08, 0x04, 0x08, 0x10, 0x08],
+];
+
+// Состояние кадра: десятые градуса, десятые гПа, (темп DHT, влажность)
+pub type Frame = (Option<i32>, Option<u32>, Option<(u8, u8)>);
+
+// Статичная часть экрана — рисуется один раз после init
+pub fn draw_frame<SPI, DC, RST>(st: &mut ST7735<SPI, DC, RST>)
+where
+    SPI: Write<u8>,
+    DC: OutputPin,
+    RST: OutputPin,
+{
+    // Фон
+    fill_rect(st, 0, 0, 127, 159, BLACK);
+
+    // Рамка
+    fill_rect(st, 0, 0, 127, 0, YELLOW);
+    fill_rect(st, 0, 159, 127, 159, YELLOW);
+    fill_rect(st, 0, 1, 0, 158, YELLOW);
+    fill_rect(st, 127, 1, 127, 158, YELLOW);
+
+    // Заголовок
+    draw_text(st, centered_x(b"TERMOMETER", 2), 4, b"TERMOMETER", CYAN, 2);
+
+    // Разделитель
+    fill_rect(st, 4, 26, 123, 26, GRAY);
+
+    // Подпись
+    draw_text(st, centered_x(b"BMP280 + DHT11", 1), 146, b"BMP280 + DHT11", GRAY, 1);
+}
+
+// Перерисовывает только изменившиеся строки
+pub fn update<SPI, DC, RST>(
+    st: &mut ST7735<SPI, DC, RST>,
+    frame: &Frame,
+    prev: &mut Frame,
+) where
+    SPI: Write<u8>,
+    DC: OutputPin,
+    RST: OutputPin,
+{
+    // Температура BMP280 — крупно
+    if frame.0 != prev.0 {
+        fill_rect(st, 2, 34, 125, 49, BLACK);
+        match frame.0 {
+            Some(t10) => {
+                let mut b = [0u8; 24];
+                let len = fmt_temp10(&mut b, t10);
+                draw_text(st, centered_x(&b[..len], 2), 34, &b[..len], YELLOW, 2);
+            }
+            None => draw_text(st, centered_x(b"NO SENSOR", 2), 34, b"NO SENSOR", RED, 2),
+        }
+        prev.0 = frame.0;
+    }
+
+    // Давление
+    if frame.1 != prev.1 {
+        fill_rect(st, 2, 62, 125, 69, BLACK);
+        match frame.1 {
+            Some(p10) => {
+                let mut b = [0u8; 24];
+                let len = fmt_pressure10(&mut b, p10);
+                draw_text(st, 10, 62, &b[..len], WHITE, 1);
+            }
+            None => draw_text(st, 10, 62, b"P: NO SENSOR", RED, 1),
+        }
+        prev.1 = frame.1;
+    }
+
+    // DHT11
+    if frame.2 != prev.2 {
+        fill_rect(st, 2, 76, 125, 83, BLACK);
+        match frame.2 {
+            Some((t, h)) => {
+                let mut b = [0u8; 24];
+                let len = fmt_dht(&mut b, t, h);
+                draw_text(st, 10, 76, &b[..len], WHITE, 1);
+            }
+            None => draw_text(st, 10, 76, b"DHT: NO SENSOR", RED, 1),
+        }
+        prev.2 = frame.2;
+    }
+}
+
+fn fill_rect<SPI, DC, RST>(
+    st: &mut ST7735<SPI, DC, RST>,
+    x0: u16,
+    y0: u16,
+    x1: u16,
+    y1: u16,
+    color: u16,
+) where
+    SPI: Write<u8>,
+    DC: OutputPin,
+    RST: OutputPin,
+{
+    let chunk = [color; 64];
+    let mut y = y0;
+    while y <= y1 {
+        let mut x = x0;
+        while x <= x1 {
+            let n = (x1 - x + 1).min(64);
+            let _ = st.set_address_window(x, y, x + n - 1, y);
+            let _ = st.write_pixels(chunk[..n as usize].iter().copied());
+            x += n;
+        }
+        y += 1;
+    }
+}
+
+fn draw_text<SPI, DC, RST>(
+    st: &mut ST7735<SPI, DC, RST>,
+    x: i32,
+    y: i32,
+    text: &[u8],
+    color: u16,
+    scale: u8,
+) where
+    SPI: Write<u8>,
+    DC: OutputPin,
+    RST: OutputPin,
+{
+    let n = text.len();
+    let advance = 6 * scale as usize;
+    let w = (n * advance - scale as usize) as u16;
+    let mut buf = [BLACK; 128];
+
+    for row in 0..8 {
+        for sy in 0..scale {
+            for (i, c) in text.iter().enumerate() {
+                let idx = (c.saturating_sub(b' ')).min(94) as usize;
+                let glyph = &FONT[idx];
+                let base = i * advance;
+                for k in 0..5 {
+                    let on = glyph[k] & (1 << row) != 0;
+                    for sx in 0..scale {
+                        buf[base + k * scale as usize + sx as usize] =
+                            if on { color } else { BLACK };
+                    }
+                }
+            }
+            let yy = y + row as i32 * scale as i32 + sy as i32;
+            let _ = st.set_address_window(x as u16, yy as u16, x as u16 + w, yy as u16);
+            let _ = st.write_pixels(buf[..w as usize + 1].iter().copied());
+        }
+    }
+}
+
+fn centered_x(text: &[u8], scale: u8) -> i32 {
+    let w = text.len() * 6 * scale as usize - scale as usize;
+    ((128 - w as i32) / 2).max(0)
+}
+
+// Десятые доли градуса (целые)
+fn fmt_temp10(b: &mut [u8; 24], t10: i32) -> usize {
+    let mut off = 0;
+    off += fmt_int_into(t10 / 10, &mut b[off..]);
+    b[off] = b'.';
+    off += 1;
+    b[off] = b'0' + (t10 % 10).abs() as u8;
+    off += 1;
+    b[off] = b' ';
+    b[off + 1] = b'C';
+    off + 2
+}
+
+// Десятые доли гПа (целые)
+fn fmt_pressure10(b: &mut [u8; 24], p10: u32) -> usize {
+    let mut off = 0;
+    b[off] = b'P';
+    b[off + 1] = b':';
+    b[off + 2] = b' ';
+    off += 3;
+    off += fmt_int_into((p10 / 10) as i32, &mut b[off..]);
+    b[off] = b'.';
+    off += 1;
+    b[off] = b'0' + (p10 % 10) as u8;
+    off += 1;
+    let suf = b" hPa";
+    b[off..off + 4].copy_from_slice(suf);
+    off + 4
+}
+
+fn fmt_dht(b: &mut [u8; 24], t: u8, h: u8) -> usize {
+    let mut off = 0;
+    b[off..off + 5].copy_from_slice(b"DHT: ");
+    off += 5;
+    off += fmt_int_into(t as i32, &mut b[off..]);
+    b[off] = b' ';
+    b[off + 1] = b'C';
+    b[off + 2] = b' ';
+    b[off + 3] = b'/';
+    b[off + 4] = b' ';
+    off += 5;
+    off += fmt_int_into(h as i32, &mut b[off..]);
+    b[off] = b'%';
+    off + 1
+}
+
+// Пишет десятичные цифры (с минусом) в конец среза, возвращает длину
+fn fmt_int_into(v: i32, out: &mut [u8]) -> usize {
+    let neg = v < 0;
+    let mut u = (if neg { v.wrapping_neg() } else { v }) as u32;
+    let mut pos = out.len();
+    loop {
+        pos -= 1;
+        out[pos] = b'0' + (u % 10) as u8;
+        u /= 10;
+        if u == 0 {
+            break;
+        }
+    }
+    if neg {
+        pos -= 1;
+        out[pos] = b'-';
+    }
+    out.len() - pos
+}

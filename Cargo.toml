@@ -8,6 +8,8 @@ arduino-hal = { git = "https://github.com/rahix/avr-hal", features = ["arduino-u
 panic-halt = "0.2"
 embedded-hal = { version = "0.2", features = ["unproven"] }
 ufmt = "0.2"
+st7735-lcd = { version = "0.8", default-features = false }
+embedded-hal-1 = { package = "embedded-hal", version = "1.0" }
 
 [profile.dev]
 panic = "abort"
